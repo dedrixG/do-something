@@ -18,4 +18,10 @@ install_launcher() {
 }
 
 install_launcher || true
+if [[ -e "$ROOT/.venv/bin/python" ]]; then
+  exec "$ROOT/.venv/bin/python" "$ROOT/do_something.py" "$@"
+fi
+if [[ -e "$ROOT/.venv/Scripts/python.exe" ]]; then
+  exec "$ROOT/.venv/Scripts/python.exe" "$ROOT/do_something.py" "$@"
+fi
 exec python3 "$ROOT/do_something.py" "$@"
