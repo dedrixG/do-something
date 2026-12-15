@@ -28,6 +28,7 @@ chmod +x Do_Something-x86_64.AppImage
 
 Download `DoSomething.exe` from
 [Releases](https://github.com/dedrixG/do-something/releases) and double-click.
+`DoSomething-windows.zip` on the same page is a bundled Windows build.
 
 To install as a screensaver, use `DoSomething.scr` from the same release:
 right-click → **Install**. Windows then calls:
@@ -57,6 +58,8 @@ Same phrase always produces the same world. Skip the prompt with
 ## From source
 
 Needs Python 3.10+ and [PySide6](https://pypi.org/project/PySide6/).
+PySide6 comes from pip (`pip install -r requirements.txt`) on every
+non-Fedora system. `dnf install python3-pyside6` is the Fedora shortcut.
 
 ```bash
 git clone https://github.com/dedrixG/do-something.git
@@ -79,6 +82,23 @@ python3 -m venv .venv
 .venv/bin/python do_something.py
 ```
 
+### Windows (PowerShell or cmd)
+
+Python 3.10 or newer, from <https://www.python.org/downloads/windows/>
+or `winget install Python.Python.3.13`. Tick "Add python to PATH", or
+use the `py` launcher.
+
+```bat
+git clone https://github.com/dedrixG/do-something.git
+cd do-something
+py -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+.venv\Scripts\python do_something.py
+```
+
+`start.bat` does the same (venv, install, run) and passes flags through.
+In PowerShell, run `.\start.bat` (PowerShell does not search the current directory).
+
 Useful flags:
 
 ```bash
@@ -86,6 +106,25 @@ Useful flags:
 ./start.sh --windowed              # one window, not every monitor
 ./start.sh --dump-screens
 ./start.sh --version
+```
+
+Windows exe:
+
+```bat
+DoSomething.exe --seed "System Check"
+DoSomething.exe --windowed
+DoSomething.exe --dump-screens
+DoSomething.exe --version
+```
+
+Windows from source:
+
+```bat
+.venv\Scripts\python do_something.py --seed "System Check"
+start.bat --seed "System Check"
+start.bat --windowed
+start.bat --dump-screens
+start.bat --version
 ```
 
 Quit: move the mouse, click, or press a key (Esc always works).
@@ -114,6 +153,8 @@ scripts\build-windows.bat
 ```
 
 GitHub Actions builds both on `v*` tags and publishes a Release.
+Releases are built from `v*` tags, so the newest tagged build may not
+include features on main.
 
 ## License
 
