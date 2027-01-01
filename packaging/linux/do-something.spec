@@ -11,7 +11,7 @@ a = Analysis(
         (str(repo / "share" / "icon.svg"), "share"),
         (str(repo / "share" / "icon-256.png"), "share"),
     ],
-    hiddenimports=["PySide6.QtSvg", "shiboken6"],
+    hiddenimports=["PySide6.QtSvg", "shiboken6", "dedrix_qt_tokens"],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

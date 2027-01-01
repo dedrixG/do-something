@@ -256,7 +256,7 @@ class LaunchSeedTests(unittest.TestCase):
             seed = folder / "seed.txt"
             seed.write_text("Mine\n", encoding="utf-8")
 
-            def answer(preset):
+            def answer(preset, theme=None):
                 return SeedWorld(preset or "Typed")
 
             with patch.dict(os.environ, _seed_env(tmp)):
@@ -267,11 +267,11 @@ class LaunchSeedTests(unittest.TestCase):
 
     def test_prompt_and_config_still_save(self):
         with tempfile.TemporaryDirectory() as tmp:
-            def typed(preset):
+            def typed(preset, theme=None):
                 self.assertIsNone(preset)
                 return SeedWorld("Typed")
 
-            def from_settings(preset):
+            def from_settings(preset, theme=None):
                 self.assertIsNone(preset)
                 return SeedWorld("From settings")
 
@@ -285,7 +285,7 @@ class LaunchSeedTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             seen = []
 
-            def answer(preset):
+            def answer(preset, theme=None):
                 seen.append(preset)
                 return SeedWorld(preset or "should-not-prompt")
 
@@ -309,7 +309,7 @@ class LaunchSeedTests(unittest.TestCase):
             seed.write_text("Mine\n", encoding="utf-8")
             seen = []
 
-            def answer(preset):
+            def answer(preset, theme=None):
                 seen.append(preset)
                 return SeedWorld(preset or "should-not-prompt")
 

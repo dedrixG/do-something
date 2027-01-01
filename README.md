@@ -55,6 +55,13 @@ A normal launch opens a **SEED** prompt. `/s` does not: it uses the saved seed, 
 Same phrase always produces the same world. Skip the prompt with
 `--seed "Bed time"`.
 
+The default look is still the seed-generated palette. The seed prompt
+also offers **Seed** and **Dedrix** chips. Dedrix uses the Dedrix Lab
+palette (obsidian, royal purple, violet, gold) with card panels, a Start
+button, and status badges. Pass `--theme dedrix` to skip the chips, or
+`--theme seed` to keep the generated look. `/s` reuses the saved theme
+when one exists.
+
 ## From source
 
 Needs Python 3.10+ and [PySide6](https://pypi.org/project/PySide6/).
@@ -103,6 +110,7 @@ Useful flags:
 
 ```bash
 ./start.sh --seed "System Check"   # skip the prompt
+./start.sh --theme dedrix          # optional Dedrix look
 ./start.sh --windowed              # one window, not every monitor
 ./start.sh --dump-screens
 ./start.sh --version
