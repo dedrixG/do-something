@@ -32,16 +32,23 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
+    QHBoxLayout,
     QLabel,
     QLineEdit,
     QMainWindow,
+    QPushButton,
     QVBoxLayout,
     QWidget,
 )
 
+import dedrix_qt_tokens
+
 APP_NAME = "do-something"
 APP_DISPLAY_NAME = "Do Something"
 APP_VERSION = "0.2.0"
+THEME_SEED = "seed"
+THEME_DEDRIX = "dedrix"
+THEMES = (THEME_SEED, THEME_DEDRIX)
 
 
 def app_root() -> Path:
@@ -158,12 +165,29 @@ class Palette:
         return Palette(bg=bg, fg=fg, fg_dim=fg_dim, accent=accent, warn=warn,
                        alert=alert, mag=mag, panel=panel)
 
+    @staticmethod
+    def from_dedrix() -> "Palette":
+        p = dedrix_qt_tokens.DARK
+        panel = QColor(p["bg_window"])
+        panel.setAlpha(220)
+        return Palette(
+            bg=QColor(p["bg_base"]),
+            fg=QColor(p["text"]),
+            fg_dim=QColor(p["text_muted"]),
+            accent=QColor(p["gold"]),
+            warn=QColor(p["gold_bright"]),
+            alert=QColor(p["warn"]),
+            mag=QColor(p["primary_bright"]),
+            panel=panel,
+        )
+
 
 class SeedWorld:
     """Phrase -> SHA-256 hex stream that scrambles the whole show."""
 
-    def __init__(self, phrase: str):
+    def __init__(self, phrase: str, theme: str = THEME_SEED):
         self.phrase = (phrase or "").strip() or "do something"
+        self.theme = theme if theme in THEMES else THEME_SEED
         self.digest = hashlib.sha256(self.phrase.encode("utf-8")).digest()
         self.hex = self.digest.hex()
         self.seed_int = int.from_bytes(self.digest[:4], "big") or 1
@@ -171,7 +195,11 @@ class SeedWorld:
         self.tokens = tokens or ["something"]
         self.slug = "-".join(t.lower() for t in self.tokens)
         self.ident = "_".join(t.lower() for t in self.tokens)[:24] or "something"
-        self.pal = Palette.from_digest(self.digest)
+        self.pal = (
+            Palette.from_dedrix()
+            if self.theme == THEME_DEDRIX
+            else Palette.from_digest(self.digest)
+        )
         self.shape = SHAPE_NAMES[self.digest[18] % len(SHAPE_NAMES)]
         self.shape2 = SHAPE_NAMES[self.digest[19] % len(SHAPE_NAMES)]
         self.ip_a = 10 + self.digest[8] % 214
@@ -388,26 +416,111 @@ class ScreensaverGuard(QObject):
         return False
 
 
+def _dedrix_dialog_css() -> str:
+    p = dedrix_qt_tokens.DARK
+    r = dedrix_qt_tokens.RADII
+    tap = dedrix_qt_tokens.SIZES["tap_min"]
+    return dedrix_qt_tokens.stylesheet() + f"""
+QDialog {{
+    background: {p['bg_base']};
+    color: {p['text']};
+}}
+QLabel#card {{
+    background: {p['bg_window']};
+    border: 1px solid {p['border']};
+    border-left: 3px solid {p['primary_bright']};
+    border-radius: {r['card']}px;
+    padding: 12px 14px;
+    color: {p['text']};
+}}
+QLabel#badge {{
+    background: {p['surface']};
+    color: {p['gold_bright']};
+    border: 1px solid {p['border']};
+    border-radius: {r['pill']}px;
+    padding: 2px 10px;
+    font-family: {dedrix_qt_tokens.FONTS['font_mono']};
+    font-size: 12px;
+    letter-spacing: 1px;
+}}
+QPushButton[chip="true"] {{
+    min-height: {tap}px;
+    border-radius: {r['pill']}px;
+    padding: 6px 14px;
+    background: transparent;
+    color: {p['text']};
+    border: 1px solid {p['border']};
+}}
+QPushButton[chip="true"]:checked {{
+    background: {p['surface_alt']};
+    border-color: {p['gold']};
+    color: {p['gold_bright']};
+}}
+QPushButton#primary {{
+    min-height: {tap}px;
+    background: {p['primary']};
+    border-color: {p['primary']};
+    color: {p['text_on_primary']};
+}}
+QLineEdit {{
+    min-height: {tap}px;
+    background: {p['bg_window']};
+    color: {p['text']};
+    border: 1px solid {p['border']};
+    border-radius: {r['sm']}px;
+}}
+QLineEdit:focus {{ border: 1px solid {p['gold']}; }}
+"""
+
+
 class SeedDialog(QDialog):
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, theme: str = THEME_SEED):
         super().__init__(parent)
         self.setWindowTitle("Do Something")
         self.setModal(True)
-        self.setFixedSize(560, 300)
+        self.setFixedSize(560, 420)
+        self._theme = theme if theme in THEMES else THEME_SEED
         self.edit = QLineEdit()
         self.edit.setPlaceholderText("System Check")
         self.hex_lab = QLabel("")
         self.hint = QLabel("enter to start   ·   esc to abort")
         self.title = QLabel("DO SOMETHING")
         self.seed_lab = QLabel("SEED")
+        self.theme_lab = QLabel("THEME")
+        self.badge = QLabel("SEED")
+        self.badge.setObjectName("badge")
+        self.card = QLabel("Seed palettes stay available. Dedrix is optional.")
+        self.card.setObjectName("card")
+        self.card.setWordWrap(True)
+        self.seed_chip = QPushButton("Seed")
+        self.dedrix_chip = QPushButton("Dedrix")
+        for chip, value in ((self.seed_chip, THEME_SEED), (self.dedrix_chip, THEME_DEDRIX)):
+            chip.setCheckable(True)
+            chip.setProperty("chip", True)
+            chip.setMinimumHeight(dedrix_qt_tokens.SIZES["tap_min"])
+            chip.clicked.connect(lambda _=False, t=value: self.set_theme(t))
+        self.start_btn = QPushButton("Start")
+        self.start_btn.setObjectName("primary")
+        self.start_btn.setMinimumHeight(dedrix_qt_tokens.SIZES["tap_min"])
+        self.start_btn.clicked.connect(self.accept)
+        chips = QHBoxLayout()
+        chips.setSpacing(8)
+        chips.addWidget(self.seed_chip)
+        chips.addWidget(self.dedrix_chip)
+        chips.addStretch(1)
+        chips.addWidget(self.badge)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(28, 24, 28, 24)
         lay.setSpacing(10)
         lay.addWidget(self.title)
+        lay.addWidget(self.theme_lab)
+        lay.addLayout(chips)
+        lay.addWidget(self.card)
         lay.addWidget(self.seed_lab)
         lay.addWidget(self.edit)
         lay.addWidget(self.hex_lab)
         lay.addStretch(1)
+        lay.addWidget(self.start_btn)
         lay.addWidget(self.hint)
         self.edit.textChanged.connect(self._refresh)
         self.edit.returnPressed.connect(self.accept)
@@ -418,12 +531,44 @@ class SeedDialog(QDialog):
         text = self.edit.text().strip()
         return text or (self.edit.placeholderText() or "do something")
 
+    def theme(self) -> str:
+        return self._theme
+
+    def set_theme(self, theme: str) -> None:
+        self._theme = theme if theme in THEMES else THEME_SEED
+        self._refresh()
+
     def _refresh(self) -> None:
-        world = SeedWorld(self.edit.text().strip() or self.edit.placeholderText())
+        world = SeedWorld(
+            self.edit.text().strip() or self.edit.placeholderText(),
+            theme=self._theme,
+        )
         pal = world.pal
         self.hex_lab.setText(world.hex)
         self.hex_lab.setWordWrap(True)
-        css = f"""
+        self.seed_chip.setChecked(self._theme == THEME_SEED)
+        self.dedrix_chip.setChecked(self._theme == THEME_DEDRIX)
+        self.badge.setText("DEDRIX" if self._theme == THEME_DEDRIX else "SEED")
+        if self._theme == THEME_DEDRIX:
+            p = dedrix_qt_tokens.DARK
+            self.setStyleSheet(_dedrix_dialog_css())
+            self.title.setStyleSheet(
+                f"color:{p['gold']}; font-size:18px; letter-spacing:4px;"
+            )
+            self.theme_lab.setStyleSheet(
+                f"color:{p['text_muted']}; letter-spacing:2px;"
+            )
+            self.seed_lab.setStyleSheet(f"color:{p['gold_bright']}; letter-spacing:3px;")
+            self.hex_lab.setStyleSheet(
+                f"color:{p['text_muted']}; font-size:11px; font-family: {dedrix_qt_tokens.FONTS['font_mono']};"
+            )
+            self.hint.setStyleSheet(f"color:{p['text_muted']};")
+            self.card.setVisible(True)
+            self.badge.setVisible(True)
+            self.start_btn.setVisible(True)
+            self.theme_lab.setVisible(True)
+        else:
+            css = f"""
             QDialog {{ background: {pal.bg.name()}; }}
             QLabel {{ color: {pal.fg.name()}; font-family: monospace; }}
             QLabel#unused {{ }}
@@ -435,12 +580,29 @@ class SeedDialog(QDialog):
                 font-family: monospace;
                 font-size: 16px;
             }}
+            QPushButton[chip="true"] {{
+                min-height: 44px;
+                padding: 6px 14px;
+                font-family: monospace;
+                background: #000;
+                color: {pal.fg.name()};
+                border: 1px solid {pal.fg_dim.name()};
+            }}
+            QPushButton[chip="true"]:checked {{
+                color: {pal.accent.name()};
+                border: 1px solid {pal.accent.name()};
+            }}
         """
-        self.setStyleSheet(css)
-        self.title.setStyleSheet(f"color:{pal.accent.name()}; font-size:18px; letter-spacing:4px;")
-        self.seed_lab.setStyleSheet(f"color:{pal.warn.name()}; letter-spacing:3px;")
-        self.hex_lab.setStyleSheet(f"color:{pal.fg_dim.name()}; font-size:11px;")
-        self.hint.setStyleSheet(f"color:{pal.fg_dim.name()};")
+            self.setStyleSheet(css)
+            self.title.setStyleSheet(f"color:{pal.accent.name()}; font-size:18px; letter-spacing:4px;")
+            self.theme_lab.setStyleSheet(f"color:{pal.warn.name()}; letter-spacing:3px;")
+            self.seed_lab.setStyleSheet(f"color:{pal.warn.name()}; letter-spacing:3px;")
+            self.hex_lab.setStyleSheet(f"color:{pal.fg_dim.name()}; font-size:11px;")
+            self.hint.setStyleSheet(f"color:{pal.fg_dim.name()};")
+            self.card.setVisible(False)
+            self.badge.setVisible(False)
+            self.start_btn.setVisible(False)
+            self.theme_lab.setVisible(True)
 
 
 class BusyView(QWidget):
@@ -448,6 +610,7 @@ class BusyView(QWidget):
         super().__init__()
         self.world = world
         self.pal = world.pal
+        self.theme = world.theme
         self.rng = Rng((world.seed_int + salt * 97) & 0xFFFFFFFF)
         self.screen_name = screen_name
         self.force_portrait = portrait
@@ -472,11 +635,21 @@ class BusyView(QWidget):
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setStyleSheet(f"background:{self.pal.bg.name()};")
-        fam = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont).family()
-        self.font = QFont(fam, 10)
-        self.font_sm = QFont(fam, 9)
-        self.font_big = QFont(fam, 20)
-        self.font_hud = QFont(fam, 11)
+        if self.theme == THEME_DEDRIX:
+            fam = QFontDatabase.systemFont(QFontDatabase.SystemFont.GeneralFont).family()
+            mono = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont).family()
+            self.font = QFont(fam, 10)
+            self.font_sm = QFont(fam, 9)
+            self.font_big = QFont(fam, 20)
+            self.font_hud = QFont(fam, 11)
+            self.font_mono = QFont(mono, 9)
+        else:
+            fam = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont).family()
+            self.font = QFont(fam, 10)
+            self.font_sm = QFont(fam, 9)
+            self.font_big = QFont(fam, 20)
+            self.font_hud = QFont(fam, 11)
+            self.font_mono = self.font_sm
         self.font_hud.setLetterSpacing(QFont.SpacingType.PercentageSpacing, 112)
         self.timer = QTimer(self)
         self.timer.setInterval(50)
@@ -860,10 +1033,11 @@ class BusyView(QWidget):
                 self.paint_panel(p, panel)
         self.paint_hud(p)
         self.paint_ticker(p)
-        p.setPen(QPen(QColor(0, 0, 0, 50), 1))
-        for y in range(0, self.height(), 3):
-            p.drawLine(0, y, self.width(), y)
-        p.fillRect(0, 0, self.width(), 8, QColor(0, 0, 0, 80))
+        if self.theme != THEME_DEDRIX:
+            p.setPen(QPen(QColor(0, 0, 0, 50), 1))
+            for y in range(0, self.height(), 3):
+                p.drawLine(0, y, self.width(), y)
+            p.fillRect(0, 0, self.width(), 8, QColor(0, 0, 0, 80))
         p.end()
 
     def paint_boot(self, p: QPainter) -> None:
@@ -876,12 +1050,37 @@ class BusyView(QWidget):
         if int(time.monotonic() * 4) % 2 == 0:
             p.drawText(x, y + len(self.boot_lines) * 22, "█")
 
+    def _paint_badge(self, p: QPainter, x: int, y: int, text: str, tone: QColor) -> int:
+        p.setFont(self.font_sm)
+        width = max(54, 18 + p.fontMetrics().horizontalAdvance(text) + 16)
+        rect = QRect(x, y, width, 22)
+        path = QPainterPath()
+        path.addRoundedRect(rect, 11, 11)
+        fill = QColor(dedrix_qt_tokens.DARK["surface"])
+        p.fillPath(path, fill)
+        p.setPen(QPen(QColor(dedrix_qt_tokens.DARK["border"]), 1))
+        p.drawPath(path)
+        p.setBrush(tone)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.drawEllipse(x + 8, y + 8, 7, 7)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QColor(dedrix_qt_tokens.DARK["text"]))
+        p.drawText(x + 20, y + 16, text)
+        return width
+
     def paint_hud(self, p: QPainter) -> None:
         pal = self.pal
-        p.fillRect(0, 0, self.width(), 32, QColor(0, 0, 0, 160))
+        if self.theme == THEME_DEDRIX:
+            p.fillRect(0, 0, self.width(), 36, QColor(dedrix_qt_tokens.DARK["surface_header"]))
+            p.setPen(QPen(QColor(dedrix_qt_tokens.DARK["gold"]), 2))
+            p.drawLine(0, 35, self.width(), 35)
+        else:
+            p.fillRect(0, 0, self.width(), 32, QColor(0, 0, 0, 160))
         p.setFont(self.font_hud)
         p.setPen(pal.accent)
         p.drawText(14, 22, "DO SOMETHING")
+        if self.theme == THEME_DEDRIX:
+            self._paint_badge(p, 168, 7, "LIVE", QColor(dedrix_qt_tokens.DARK["success"]))
         now = time.localtime()
         clock = f"{pad(now.tm_hour)}:{pad(now.tm_min)}:{pad(now.tm_sec)}"
         right = f"{self.world.hex[:8]}  {clock}  {self.threats}"
@@ -892,8 +1091,9 @@ class BusyView(QWidget):
             right,
         )
         p.setPen(pal.fg)
+        status_left = 250 if self.theme == THEME_DEDRIX else 170
         p.drawText(
-            QRect(170, 0, max(80, self.width() - 430), 32),
+            QRect(status_left, 0, max(80, self.width() - 430), 32),
             Qt.AlignmentFlag.AlignVCenter,
             self.status.upper(),
         )
@@ -909,8 +1109,12 @@ class BusyView(QWidget):
         pal = self.pal
         h = 26
         y = self.height() - h
-        p.fillRect(0, y, self.width(), h, QColor(0, 0, 0, 180))
-        p.setPen(QColor(pal.fg.red(), pal.fg.green(), pal.fg.blue(), 50))
+        if self.theme == THEME_DEDRIX:
+            p.fillRect(0, y, self.width(), h, QColor(dedrix_qt_tokens.DARK["bg_window"]))
+            p.setPen(QColor(dedrix_qt_tokens.DARK["primary_bright"]))
+        else:
+            p.fillRect(0, y, self.width(), h, QColor(0, 0, 0, 180))
+            p.setPen(QColor(pal.fg.red(), pal.fg.green(), pal.fg.blue(), 50))
         p.drawLine(0, y, self.width(), y)
         p.setFont(self.font_sm)
         p.setPen(pal.accent)
@@ -918,34 +1122,65 @@ class BusyView(QWidget):
         x = -int(self.tick_x) % (len(self.ticker) * 7 + 80)
         p.drawText(10 - x, y + 18, text)
 
+    def _paint_dedrix_card(self, p: QPainter, panel: Panel) -> None:
+        r = panel.rect
+        radius = dedrix_qt_tokens.RADII["card"]
+        path = QPainterPath()
+        path.addRoundedRect(r.adjusted(0, 0, -1, -1), radius, radius)
+        fill = QColor(dedrix_qt_tokens.DARK["surface"])
+        fill.setAlpha(230)
+        p.fillPath(path, fill)
+        p.setPen(QPen(QColor(dedrix_qt_tokens.DARK["primary_bright"]), 1))
+        p.drawPath(path)
+        p.fillRect(QRect(r.x(), r.y() + 10, 3, max(8, r.height() - 20)), QColor(dedrix_qt_tokens.DARK["primary_bright"]))
+        header = QRect(r.x(), r.y(), r.width(), 28)
+        p.fillRect(header.adjusted(4, 1, -4, 0), QColor(dedrix_qt_tokens.DARK["surface_header"]))
+        p.setPen(QPen(QColor(dedrix_qt_tokens.DARK["border"]), 1))
+        p.drawLine(r.x() + 8, r.y() + 28, r.right() - 8, r.y() + 28)
+        p.setFont(self.font_sm)
+        p.setPen(QColor(dedrix_qt_tokens.DARK["gold_bright"]))
+        p.drawText(r.x() + 14, r.y() + 19, panel.title)
+        tone = {
+            "compile": QColor(dedrix_qt_tokens.DARK["gold"]),
+            "packets": QColor(dedrix_qt_tokens.DARK["ansi_cyan"]),
+            "stats": QColor(dedrix_qt_tokens.DARK["success"]),
+        }.get(panel.kind, QColor(dedrix_qt_tokens.DARK["primary_bright"]))
+        label = panel.kind.upper()
+        badge_w = max(54, 18 + p.fontMetrics().horizontalAdvance(label) + 16)
+        self._paint_badge(p, r.right() - badge_w - 8, r.y() + 3, label, tone)
+
     def paint_panel(self, p: QPainter, panel: Panel) -> None:
         pal = self.pal
         r = panel.rect
         if r.width() < 20 or r.height() < 20:
             return
-        p.fillRect(r, pal.panel)
-        p.setPen(QPen(panel.color, 1))
-        p.drawRect(r.adjusted(0, 0, -1, -1))
-        p.fillRect(QRect(r.x(), r.y(), r.width(), 22), QColor(0, 0, 0, 150))
-        p.setPen(QPen(panel.color.darker(160), 1))
-        p.drawLine(r.x(), r.y() + 22, r.right(), r.y() + 22)
-        p.setFont(self.font_sm)
-        p.setPen(pal.alert)
-        p.drawText(r.x() + 8, r.y() + 16, "●")
-        p.setPen(pal.warn)
-        p.drawText(r.x() + 20, r.y() + 16, "●")
-        p.setPen(pal.fg)
-        p.drawText(r.x() + 32, r.y() + 16, "●")
-        p.setPen(pal.fg)
-        p.drawText(r.x() + 48, r.y() + 16, panel.title)
-        p.setPen(pal.alert)
-        p.drawText(r.right() - 16, r.y() + 16, "●")
-        body = r.adjusted(6, 26, -6, -6)
+        if self.theme == THEME_DEDRIX:
+            self._paint_dedrix_card(p, panel)
+        else:
+            p.fillRect(r, pal.panel)
+            p.setPen(QPen(panel.color, 1))
+            p.drawRect(r.adjusted(0, 0, -1, -1))
+            p.fillRect(QRect(r.x(), r.y(), r.width(), 22), QColor(0, 0, 0, 150))
+            p.setPen(QPen(panel.color.darker(160), 1))
+            p.drawLine(r.x(), r.y() + 22, r.right(), r.y() + 22)
+            p.setFont(self.font_sm)
+            p.setPen(pal.alert)
+            p.drawText(r.x() + 8, r.y() + 16, "●")
+            p.setPen(pal.warn)
+            p.drawText(r.x() + 20, r.y() + 16, "●")
+            p.setPen(pal.fg)
+            p.drawText(r.x() + 32, r.y() + 16, "●")
+            p.setPen(pal.fg)
+            p.drawText(r.x() + 48, r.y() + 16, panel.title)
+            p.setPen(pal.alert)
+            p.drawText(r.right() - 16, r.y() + 16, "●")
+        top = 32 if self.theme == THEME_DEDRIX else 26
+        body = r.adjusted(6, top, -6, -6)
         p.save()
         p.setClipRect(body)
         kind = panel.kind
         if kind in ("term", "compile", "packets", "kernel", "hex", "code"):
-            p.setFont(self.font_sm)
+            p.setFont(self.font_mono if self.theme == THEME_DEDRIX else self.font_sm)
             p.setPen(panel.color if kind != "term" else pal.fg)
             for i, line in enumerate(panel.lines):
                 p.drawText(body.x(), body.y() + 12 + i * 14, line)
@@ -1279,6 +1514,29 @@ def config_dir(create: bool = False) -> Path:
     return d
 
 
+def load_saved_theme() -> str | None:
+    try:
+        path = config_dir() / "theme.txt"
+        if not path.is_file():
+            return None
+        text = path.read_text(encoding="utf-8").strip().lower()
+    except (OSError, UnicodeDecodeError):
+        return None
+    return text if text in THEMES else None
+
+
+def save_theme(theme: str) -> bool:
+    value = theme if theme in THEMES else THEME_SEED
+    try:
+        (config_dir(create=True) / "theme.txt").write_text(
+            value + "\n", encoding="utf-8"
+        )
+    except OSError as exc:
+        print(f"do-something  could not save theme: {exc}", file=sys.stderr)
+        return False
+    return True
+
+
 def load_saved_seed() -> str | None:
     try:
         path = config_dir() / "seed.txt"
@@ -1335,6 +1593,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--width", type=int, default=1600)
     p.add_argument("--height", type=int, default=900)
     p.add_argument("--seed", default=None, help="Seed phrase (skips the prompt)")
+    p.add_argument(
+        "--theme",
+        choices=THEMES,
+        default=None,
+        help="Look: seed (default, generated from the phrase) or dedrix",
+    )
     p.add_argument("--version", action="store_true", help="Print version and exit")
     p.add_argument(
         "--skip-screens",
@@ -1389,16 +1653,25 @@ def advertise_lockable() -> None:
     atexit.register(lambda: marker.unlink(missing_ok=True))
 
 
-def prompt_seed(preset: str | None) -> SeedWorld | None:
+def prompt_seed(preset: str | None, theme: str | None = None) -> SeedWorld | None:
+    chosen = theme if theme in THEMES else THEME_SEED
     if preset is not None:
-        world = SeedWorld(preset)
-        print(f"do-something  seed {world.phrase!r}  hex {world.hex[:16]}  shape {world.shape}", flush=True)
+        world = SeedWorld(preset, theme=chosen)
+        print(
+            f"do-something  seed {world.phrase!r}  hex {world.hex[:16]}  "
+            f"shape {world.shape}  theme {world.theme}",
+            flush=True,
+        )
         return world
-    dlg = SeedDialog()
+    dlg = SeedDialog(theme=chosen)
     if dlg.exec() != QDialog.DialogCode.Accepted:
         return None
-    world = SeedWorld(dlg.phrase())
-    print(f"do-something  seed {world.phrase!r}  hex {world.hex[:16]}  shape {world.shape}", flush=True)
+    world = SeedWorld(dlg.phrase(), theme=dlg.theme())
+    print(
+        f"do-something  seed {world.phrase!r}  hex {world.hex[:16]}  "
+        f"shape {world.shape}  theme {world.theme}",
+        flush=True,
+    )
     return world
 
 
@@ -1439,9 +1712,10 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if scr_mode == "config":
-        world = prompt_seed(None)
+        world = prompt_seed(None, theme=args.theme or load_saved_theme() or THEME_SEED)
         if world is not None:
             save_seed(world.phrase)
+            save_theme(world.theme)
         return 0
 
     preset = args.seed
@@ -1451,11 +1725,18 @@ def main(argv: list[str] | None = None) -> int:
         preset = load_saved_seed() or "System Check"
     # --seed and --smoke must not replace the saved phrase. /c saves on its own.
     interactive = preset is None
-    world = prompt_seed(preset)
+    if args.theme:
+        theme = args.theme
+    elif interactive or scr_mode == "fullscreen":
+        theme = load_saved_theme() or THEME_SEED
+    else:
+        theme = THEME_SEED
+    world = prompt_seed(preset, theme=theme)
     if world is None:
         return 0
     if interactive:
         save_seed(world.phrase)
+        save_theme(world.theme)
 
     if args.smoke or args.windowed:
         win = Windowed(world, args.width, args.height)
